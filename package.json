@@ -1,0 +1,43 @@
+{
+  "name": "ctxbar",
+  "version": "0.1.0",
+  "description": "A context-window meter for the Claude Code status line — see how much room is left, and let the model see it too.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "statusline",
+    "context-window",
+    "hooks",
+    "cli"
+  ],
+  "license": "MIT",
+  "author": "Frank Alonso",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/frank-alonso/ctxbar.git"
+  },
+  "bugs": {
+    "url": "https://github.com/frank-alonso/ctxbar/issues"
+  },
+  "homepage": "https://github.com/frank-alonso/ctxbar#readme",
+  "bin": {
+    "ctxbar": "bin/ctxbar.js"
+  },
+  "main": "lib/meter.js",
+  "files": [
+    "bin/",
+    "lib/",
+    "hooks/",
+    "ctxbar.example.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/index.js",
+    "preview": "node bin/ctxbar.js preview"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "dependencies": {}
+}

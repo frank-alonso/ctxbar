@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+'use strict';
+// ctxbar statusline hook.
+//
+// Claude Code pipes a JSON payload to this command on stdin every time it
+// repaints the status line, and prints whatever comes back on stdout. That
+// makes this the hottest script in the session: it must be fast, and it must
+// fail silently. Any error path here prints nothing and exits 0 rather than
+// leaving an error where the status line should be.
+
+const { resolveConfig } = require('../lib/config');
+const { renderStatusline } = require('../lib/statusline');
+const { resolveBufferPct, normalizeUsedPct, rawUsedPct } = require('../lib/meter');
+const { writeBridge } = require('../lib/bridge');
+const { execFileSync } = require('child_process');
+
+const STDIN_TIMEOUT_MS = 3000;
+
+/** Current branch, or '' if this isn't a repo / git isn't available. */
+function gitBranch(cwd) {
+  try {
+    return execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 500,
+    }).trim();
+  } catch (e) {
+    return '';
+  }
+}
+
+function main(raw) {
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return '';
+  }
+  const cwd = (data.workspace && data.workspace.current_dir) || process.cwd();
+  const opts = resolveConfig({ dir: cwd });
+
+  // Hand the monitor hook the metrics it can't see for itself. Best-effort:
+  // the status line still renders if this fails.
+  const cw = data.context_window || {};
+  if (cw.remaining_percentage != null) {
+    const bufferPct = resolveBufferPct(
+      cw.total_tokens || 1000000,
+      process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
+      opts.autoCompactBufferPct
+    );
+    writeBridge(data.session_id, {
+      remainingPct: cw.remaining_percentage,
+      rawUsedPct: rawUsedPct(cw.remaining_percentage),
+      normalizedUsedPct: normalizeUsedPct(cw.remaining_percentage, bufferPct),
+      totalTokens: cw.total_tokens || null,
+    });
+  }
+
+  return renderStatusline(data, opts, { cwd, env: process.env, getBranch: () => gitBranch(cwd) });
+}
+
+if (require.main === module) {
+  let input = '';
+  // Guard against a stdin that never closes (seen with pipe quirks on Windows
+  // and Git Bash) — a hung status line hook hangs the prompt with it.
+  const timer = setTimeout(() => process.exit(0), STDIN_TIMEOUT_MS);
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', chunk => { input += chunk; });
+  process.stdin.on('error', () => process.exit(0));
+  process.stdin.on('end', () => {
+    clearTimeout(timer);
+    let out = '';
+    try {
+      out = main(input);
+    } catch (e) {
+      out = '';
+    }
+    process.stdout.write(out);
+  });
+}
+
+module.exports = { main, gitBranch };

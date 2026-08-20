@@ -1,0 +1,23 @@
+{
+  "segments": ["model", "dir", "branch", "context"],
+  "separator": " │ ",
+  "bar": {
+    "width": 10,
+    "filledChar": "█",
+    "emptyChar": "░",
+    "showPercent": true,
+    "showTokens": false,
+    "color": true,
+    "blinkCritical": true,
+    "criticalEmoji": "💀",
+    "thresholds": { "ok": 50, "warn": 65, "high": 80 },
+    "autoCompactBufferPct": 16.5
+  },
+  "monitor": {
+    "enabled": true,
+    "warnRemaining": 35,
+    "criticalRemaining": 25,
+    "debounceCalls": 5,
+    "staleSeconds": 60
+  }
+}
