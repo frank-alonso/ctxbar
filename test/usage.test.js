@@ -54,21 +54,80 @@ describe('formatResetIn', () => {
   });
 });
 
+describe('elapsedPct', () => {
+  it('measures how far through a window we are', () => {
+    assert.strictEqual(u.elapsedPct('five_hour', NOW + 2.5 * 3600, NOW), 50);
+    assert.strictEqual(u.elapsedPct('seven_day', NOW + 3.5 * 86400, NOW), 50);
+  });
+  it('returns null for a reset time already in the past', () => {
+    // The payload only refreshes on an API response, so stale data is common.
+    // Clamping would read as "fully elapsed, you're fine" — a confident wrong
+    // answer where the honest one is "unknown".
+    assert.strictEqual(u.elapsedPct('five_hour', NOW - 3600, NOW), null);
+  });
+  it('returns null for a reset time further out than the window is long', () => {
+    // Clamping this to zero elapsed would read as maximum alarm.
+    assert.strictEqual(u.elapsedPct('five_hour', NOW + 9 * 3600, NOW), null);
+  });
+  it('returns null for an unknown window or a missing reset', () => {
+    assert.strictEqual(u.elapsedPct('unknown', NOW + 100, NOW), null);
+    assert.strictEqual(u.elapsedPct('five_hour', null, NOW), null);
+  });
+});
+
 describe('paceDelta', () => {
-  it('reports overspending as a positive delta', () => {
-    // Half the 5-hour window left, so 50% elapsed; 70% consumed is +20.
-    assert.strictEqual(u.paceDelta('five_hour', 70, NOW + 2.5 * 3600, NOW), '+20');
+  it('is positive when consumption is ahead of the clock', () => {
+    assert.strictEqual(u.paceDelta('five_hour', 70, NOW + 2.5 * 3600, NOW), 20);
   });
-  it('reports underspending as a negative delta', () => {
-    assert.strictEqual(u.paceDelta('five_hour', 30, NOW + 2.5 * 3600, NOW), '-20');
+  it('is negative when consumption is behind the clock', () => {
+    assert.strictEqual(u.paceDelta('five_hour', 30, NOW + 2.5 * 3600, NOW), -20);
   });
-  it('reports exactly on pace as zero', () => {
-    assert.strictEqual(u.paceDelta('seven_day', 50, NOW + 3.5 * 86400, NOW), '0');
+  it('is null rather than a number when the window is unknowable', () => {
+    assert.strictEqual(u.paceDelta('five_hour', 70, null, NOW), null);
+    assert.strictEqual(u.paceDelta('five_hour', null, NOW + 100, NOW), null);
   });
-  it('renders nothing without a reset time or a usage figure', () => {
-    assert.strictEqual(u.paceDelta('five_hour', 70, null, NOW), '');
-    assert.strictEqual(u.paceDelta('five_hour', null, NOW + 100, NOW), '');
-    assert.strictEqual(u.paceDelta('unknown_window', 70, NOW + 100, NOW), '');
+});
+
+describe('projectedPct', () => {
+  it('projects consumption to the end of the window', () => {
+    // 70% spent at the halfway mark projects to 140% of the allowance.
+    assert.strictEqual(u.projectedPct('five_hour', 70, NOW + 2.5 * 3600, NOW), 140);
+  });
+  it('stays scale-correct where the raw delta collapses', () => {
+    // Both of these are a +4 delta, but they mean very different things.
+    const early = u.projectedPct('five_hour', 5, NOW + 4.95 * 3600, NOW);
+    const late = u.projectedPct('five_hour', 99, NOW + 0.25 * 3600, NOW);
+    assert.strictEqual(Math.round(early), 500);
+    assert.strictEqual(Math.round(late), 104);
+  });
+  it('is null before any time has elapsed, rather than dividing by zero', () => {
+    assert.strictEqual(u.projectedPct('five_hour', 5, NOW + 5 * 3600, NOW), null);
+  });
+});
+
+describe('isRunningHot', () => {
+  const opts = resolveConfig({ file: {}, env: {} });
+  const hot = (used, secsLeft) => u.isRunningHot('five_hour', used, NOW + secsLeft, NOW, opts);
+
+  it('fires when well past halfway and clearly ahead of the clock', () => {
+    assert.strictEqual(hot(62, 3 * 3600), true);
+  });
+  it('stays quiet below half consumed, where slowing down still fixes it', () => {
+    assert.strictEqual(hot(30, 4 * 3600), false);
+  });
+  it('stays quiet in the opening stretch, where the estimate is noise', () => {
+    // Consumption over near-zero elapsed time always looks alarming.
+    assert.strictEqual(hot(60, 5 * 3600 - 2), false);
+  });
+  it('stays quiet once the allowance is spent — there is no pace left to run', () => {
+    assert.strictEqual(hot(100, 900), false);
+  });
+  it('stays quiet for a lead too small to act on', () => {
+    assert.strictEqual(hot(55, 2.4 * 3600), false);
+  });
+  it('stays quiet when the window is unknowable', () => {
+    assert.strictEqual(hot(80, -3600), false);
+    assert.strictEqual(hot(80, 9 * 3600), false);
   });
 });
 
@@ -80,8 +139,8 @@ describe('renderLimits', () => {
     },
   };
 
-  it('renders both windows with their reset countdowns', () => {
-    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24% ↻2h · 7d 41% ↻3d');
+  it('stays quiet while both windows are comfortable', () => {
+    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24% · 7d 41%');
   });
 
   it('renders nothing at all when rate limits are absent', () => {
@@ -92,7 +151,7 @@ describe('renderLimits', () => {
 
   it('renders whichever window is present when the other is missing', () => {
     const partial = { rate_limits: { seven_day: payload.rate_limits.seven_day } };
-    assert.strictEqual(u.renderLimits(partial, opts, NOW), '7d 41% ↻3d');
+    assert.strictEqual(u.renderLimits(partial, opts, NOW), '7d 41%');
   });
 
   it('omits a window whose percentage is missing rather than showing 0%', () => {
@@ -101,14 +160,50 @@ describe('renderLimits', () => {
   });
 
   it('honours the per-window switches', () => {
-    const only5h = resolveConfig({ file: { bar: { color: false }, usage: { showSevenDay: false, showReset: false } }, env: {} });
+    const only5h = resolveConfig({ file: { bar: { color: false }, usage: { showSevenDay: false } }, env: {} });
     assert.strictEqual(u.renderLimits(payload, only5h, NOW), '5h 24%');
   });
 
-  it('adds the pace delta when asked', () => {
-    const paced = resolveConfig({ file: { bar: { color: false }, usage: { showPace: true, showReset: false, showSevenDay: false } }, env: {} });
-    // 2h left of 5h means 60% elapsed against 24% used — comfortably behind.
-    assert.strictEqual(u.renderLimits(payload, paced, NOW), '5h 24% -36');
+  it('forces the countdown on when explicitly asked', () => {
+    const always = resolveConfig({ file: { bar: { color: false }, usage: { showReset: true } }, env: {} });
+    assert.strictEqual(u.renderLimits(payload, always, NOW), '5h 24% ↻2h · 7d 41% ↻3d');
+  });
+
+  it('suppresses the countdown entirely when told to', () => {
+    const never = resolveConfig({ file: { bar: { color: false }, usage: { showReset: false } }, env: {} });
+    // Still marked as running hot — only the countdown is suppressed.
+    const hot = { rate_limits: { five_hour: { used_percentage: 95, resets_at: NOW + 3600 } } };
+    assert.strictEqual(u.renderLimits(hot, never, NOW), '5h 95%\u25B2');
+  });
+
+  it('marks a window running ahead of its clock', () => {
+    const hot = { rate_limits: { five_hour: { used_percentage: 62, resets_at: NOW + 3 * 3600 } } };
+    assert.strictEqual(u.renderLimits(hot, opts, NOW), '5h 62%\u25B2');
+  });
+
+  it('shows the countdown once the number is worth acting on', () => {
+    const near = { rate_limits: { five_hour: { used_percentage: 88, resets_at: NOW + 2 * 3600 } } };
+    assert.strictEqual(u.renderLimits(near, opts, NOW), '5h 88%\u25B2 ↻2h');
+  });
+
+  it('reports a spent allowance as spent, never as on pace', () => {
+    // The old signed delta rendered this as "5h 100% 0" — a naked zero next to
+    // an exhausted limit, reading as though everything were fine.
+    const spent = { rate_limits: { five_hour: { used_percentage: 100, resets_at: NOW + 900 } } };
+    assert.strictEqual(u.renderLimits(spent, opts, NOW), '5h 100% ↻15m');
+  });
+
+  it('does not invent a pace mark from stale or skewed data', () => {
+    const stale = { rate_limits: { five_hour: { used_percentage: 92, resets_at: NOW - 3600 } } };
+    const skewed = { rate_limits: { five_hour: { used_percentage: 80, resets_at: NOW + 9 * 3600 } } };
+    assert.strictEqual(u.renderLimits(stale, opts, NOW).indexOf('\u25B2'), -1);
+    assert.strictEqual(u.renderLimits(skewed, opts, NOW).indexOf('\u25B2'), -1);
+  });
+
+  it('shows the projected figure instead of the mark in verbose mode', () => {
+    const verbose = resolveConfig({ file: { bar: { color: false }, usage: { detail: 'verbose', showSevenDay: false } }, env: {} });
+    const hot = { rate_limits: { five_hour: { used_percentage: 62, resets_at: NOW + 3 * 3600 } } };
+    assert.strictEqual(u.renderLimits(hot, verbose, NOW), '5h 62% →155%');
   });
 
   it('colours by the rate-limit bands, not the context bands', () => {
@@ -162,7 +257,7 @@ describe('usage segments in the status line', () => {
     const cfg = resolveConfig({ file: { bar: { color: false }, segments: ['model', 'session', 'limits'] }, env: {} });
     assert.strictEqual(
       renderStatusline(payload, cfg, { now: NOW, env: {} }),
-      'Opus 5 │ $0.50 · 45m │ 7d 41% ↻3d'
+      'Opus 5 │ $0.50 · 45m │ 7d 41%'
     );
   });
 

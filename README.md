@@ -155,11 +155,29 @@ and **only after the first API response** — each window can be absent on its
 own. When it's missing the segment renders nothing rather than a misleading
 `0%`.
 
+It stays quiet until there is something to say, then grows where the problem
+is:
+
+```
+5h 32% · 7d 35%          both comfortable
+5h 62%▲ · 7d 35%         the 5h window is running ahead of its clock
+5h 88%▲ ↻2h · 7d 35%     close enough that the reset time matters
+5h 100% ↻15m · 7d 35%    spent; all that is left to know is when it returns
+```
+
+The `▲` marks consumption running ahead of elapsed time — on course to exhaust
+the window before it resets. Only the direction is shown, never a magnitude:
+the gap between consumption and the clock is not proportional to anything you
+can act on, and its range shrinks toward zero exactly as the outcome becomes
+certain. It appears only past 50% consumed, only after the window is properly
+under way, and never once the allowance is spent — because at that point
+there is no pace left to run ahead of.
+
 | Key | Default | Notes |
 | --- | --- | --- |
 | `showFiveHour` / `showSevenDay` | `true` | Which rate-limit windows to show. |
-| `showReset` | `true` | Append the countdown to the window reset, `↻3d`. |
-| `showPace` | `false` | Append consumption against elapsed time: `+20` means you're burning the window faster than the clock, `-20` means comfortably behind. |
+| `showReset` | `'auto'` | Countdown to the window reset, `↻2h`. `'auto'` shows it once the number is worth acting on; `true`/`false` force it. |
+| `detail` | `'compact'` | `'verbose'` swaps the `▲` mark for the projected figure, `→155%`. |
 | `showCost` / `showDuration` | `true` | Session cost and wall-clock time. |
 | `showLines` | `false` | Lines added and removed, `+156/-23`. |
 
@@ -202,8 +220,8 @@ CTXBAR_EARLY_ARM_CHAR=|
 CTXBAR_LIMIT_THRESHOLDS=50,75,90
 CTXBAR_SHOW_5H=1
 CTXBAR_SHOW_7D=1
-CTXBAR_SHOW_RESET=1
-CTXBAR_SHOW_PACE=1
+CTXBAR_SHOW_RESET=auto
+CTXBAR_USAGE_DETAIL=verbose
 CTXBAR_SHOW_COST=1
 CTXBAR_SHOW_DURATION=1
 CTXBAR_SHOW_LINES=1
@@ -279,7 +297,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 179 tests, no dependencies
+npm test              # 197 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 

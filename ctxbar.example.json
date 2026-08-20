@@ -39,8 +39,8 @@
   "usage": {
     "showFiveHour": true,
     "showSevenDay": true,
-    "showReset": true,
-    "showPace": false,
+    "showReset": "auto",
+    "detail": "compact",
     "showCost": true,
     "showDuration": true,
     "showLines": false
