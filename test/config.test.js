@@ -117,3 +117,72 @@ describe('list parsers', () => {
     assert.strictEqual(parseSegmentList(undefined), null);
   });
 });
+
+describe('num() coercion hardening', () => {
+  it('does not read an absent value as a real zero', () => {
+    // Number(null) and Number('') are both 0 and both finite, so a naive
+    // coercion silently sets warnRemaining to 0 and the monitor never fires.
+    assert.strictEqual(resolveConfig({ file: { monitor: { warnRemaining: null } }, env: {} }).monitor.warnRemaining, 35);
+    assert.strictEqual(resolveConfig({ file: {}, env: { CTXBAR_MONITOR_WARN: '' } }).monitor.warnRemaining, 35);
+  });
+  it('ignores an exported-but-empty env var', () => {
+    assert.strictEqual(resolveConfig({ file: {}, env: { CTXBAR_WIDTH: '' } }).width, DEFAULTS.width);
+    assert.strictEqual(resolveConfig({ file: {}, env: { CTXBAR_MONITOR_DEBOUNCE: '' } }).monitor.debounceCalls, 5);
+  });
+  it('ignores values of the wrong type entirely', () => {
+    assert.strictEqual(resolveConfig({ file: { bar: { width: [] } }, env: {} }).width, DEFAULTS.width);
+    assert.strictEqual(resolveConfig({ file: { bar: { width: {} } }, env: {} }).width, DEFAULTS.width);
+  });
+  it('still accepts a legitimate zero where one makes sense', () => {
+    assert.strictEqual(resolveConfig({ file: { monitor: { debounceCalls: 0 } }, env: {} }).monitor.debounceCalls, 0);
+  });
+});
+
+describe('nested and flat config shapes', () => {
+  it('keeps top-level keys when a bar block is also present', () => {
+    // Choosing one shape over the other silently dropped the other's keys.
+    const c = resolveConfig({ file: { bar: { showTokens: true }, width: 5 }, env: {} });
+    assert.strictEqual(c.width, 5);
+    assert.strictEqual(c.showTokens, true);
+  });
+  it('lets the nested block win a collision, being the more specific statement', () => {
+    assert.strictEqual(resolveConfig({ file: { bar: { width: 20 }, width: 5 }, env: {} }).width, 20);
+  });
+  it('reads segments and separator from either shape', () => {
+    assert.deepStrictEqual(resolveConfig({ file: { bar: { segments: ['dir'] } }, env: {} }).segments.slice(), ['dir']);
+    assert.deepStrictEqual(resolveConfig({ file: { segments: ['context'] }, env: {} }).segments.slice(), ['context']);
+    assert.strictEqual(resolveConfig({ file: { bar: { separator: ' X ' } }, env: {} }).separator, ' X ');
+  });
+});
+
+describe('autoCompactWindow resolution', () => {
+  it('defaults to null, meaning "compaction fires at the model limit"', () => {
+    assert.strictEqual(resolveConfig({ file: {}, env: {} }).autoCompactWindow, null);
+  });
+  it('takes an explicit config value', () => {
+    assert.strictEqual(resolveConfig({ file: { bar: { autoCompactWindow: '500k' } }, env: {} }).autoCompactWindow, '500k');
+  });
+  it('lets the env var override the config', () => {
+    const c = resolveConfig({ file: { bar: { autoCompactWindow: '500k' } }, env: { CTXBAR_COMPACT_WINDOW: '800k' } });
+    assert.strictEqual(c.autoCompactWindow, '800k');
+  });
+});
+
+describe('readHostAutoCompactWindow', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { readHostAutoCompactWindow } = require('../lib/config');
+
+  it('picks up a window the user set with /autocompact', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxbar-host-'));
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ autoCompactWindow: '500k' }));
+    assert.strictEqual(readHostAutoCompactWindow({ CLAUDE_CONFIG_DIR: dir }), '500k');
+  });
+  it('returns null when the setting is absent or the file is unreadable', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxbar-host-'));
+    assert.strictEqual(readHostAutoCompactWindow({ CLAUDE_CONFIG_DIR: dir }), null);
+    fs.writeFileSync(path.join(dir, 'settings.json'), '{ broken');
+    assert.strictEqual(readHostAutoCompactWindow({ CLAUDE_CONFIG_DIR: dir }), null);
+  });
+});

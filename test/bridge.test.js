@@ -85,3 +85,28 @@ describe('sentinel', () => {
     assert.strictEqual(b.readSentinel('session-no-sentinel', { tmpDir }), null);
   });
 });
+
+describe('atomic writes', () => {
+  it('leaves no temp file behind', () => {
+    b.writeBridge('session-atomic', { remainingPct: 50, rawUsedPct: 50 }, { tmpDir });
+    const leftovers = fs.readdirSync(tmpDir).filter(f => f.indexOf('.tmp') !== -1);
+    assert.deepStrictEqual(leftovers, []);
+  });
+  it('reports failure rather than throwing when the path is unwritable', () => {
+    assert.strictEqual(b.writeJsonAtomic(path.join(tmpDir, 'no', 'such', 'dir', 'x.json'), { a: 1 }), false);
+  });
+});
+
+describe('clearSentinel', () => {
+  it('removes the debounce state', () => {
+    b.writeSentinel('session-clear', { callsSinceWarn: 3 }, { tmpDir });
+    assert.strictEqual(b.clearSentinel('session-clear', { tmpDir }), true);
+    assert.strictEqual(b.readSentinel('session-clear', { tmpDir }), null);
+  });
+  it('treats an already-absent sentinel as success', () => {
+    assert.strictEqual(b.clearSentinel('session-never', { tmpDir }), true);
+  });
+  it('refuses an unsafe session id', () => {
+    assert.strictEqual(b.clearSentinel('../escape', { tmpDir }), false);
+  });
+});

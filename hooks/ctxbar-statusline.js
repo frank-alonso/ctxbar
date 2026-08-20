@@ -10,7 +10,7 @@
 
 const { resolveConfig } = require('../lib/config');
 const { renderStatusline } = require('../lib/statusline');
-const { resolveBufferPct, normalizeUsedPct, rawUsedPct, windowSize } = require('../lib/meter');
+const { readMetrics } = require('../lib/meter');
 const { writeBridge } = require('../lib/bridge');
 const { execFileSync } = require('child_process');
 
@@ -37,23 +37,22 @@ function main(raw) {
   } catch (e) {
     return '';
   }
+  // JSON.parse('null') succeeds and yields null, and 'true' yields a boolean.
+  if (!data || typeof data !== 'object') return '';
   const cwd = (data.workspace && data.workspace.current_dir) || process.cwd();
   const opts = resolveConfig({ dir: cwd });
 
   // Hand the monitor hook the metrics it can't see for itself. Best-effort:
   // the status line still renders if this fails.
-  const cw = data.context_window || {};
-  if (cw.remaining_percentage != null) {
-    const bufferPct = resolveBufferPct(
-      windowSize(cw, opts.contextWindowFallback),
-      process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
-      opts.autoCompactBufferPct
-    );
+  const metrics = readMetrics(data, opts, process.env);
+  if (metrics) {
     writeBridge(data.session_id, {
-      remainingPct: cw.remaining_percentage,
-      rawUsedPct: rawUsedPct(cw.remaining_percentage),
-      normalizedUsedPct: normalizeUsedPct(cw.remaining_percentage, bufferPct),
-      contextWindowSize: windowSize(cw, opts.contextWindowFallback),
+      remainingPct: Math.max(0, 100 - metrics.usedPct),
+      rawUsedPct: metrics.rawUsedPct,
+      normalizedUsedPct: metrics.usedPct,
+      tokens: metrics.tokens,
+      threshold: metrics.threshold,
+      contextWindowSize: metrics.windowSize,
     });
   }
 
@@ -65,6 +64,9 @@ if (require.main === module) {
   // Guard against a stdin that never closes (seen with pipe quirks on Windows
   // and Git Bash) — a hung status line hook hangs the prompt with it.
   const timer = setTimeout(() => process.exit(0), STDIN_TIMEOUT_MS);
+  // A consumer that closes the pipe early would otherwise kill the process
+  // with EPIPE, which the host reports as a hook error.
+  process.stdout.on('error', () => {});
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => { input += chunk; });
   process.stdin.on('error', () => process.exit(0));

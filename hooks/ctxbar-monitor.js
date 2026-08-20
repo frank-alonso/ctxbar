@@ -9,7 +9,7 @@
 // It never blocks or fails a tool call: every error path exits 0 silently.
 
 const { resolveConfig } = require('../lib/config');
-const { readBridge, isStale, readSentinel, writeSentinel } = require('../lib/bridge');
+const { readBridge, isStale, readSentinel, writeSentinel, clearSentinel } = require('../lib/bridge');
 const { decide, supportsInjection } = require('../lib/monitor');
 
 const STDIN_TIMEOUT_MS = 10000;
@@ -21,6 +21,8 @@ function main(raw) {
   } catch (e) {
     return '';
   }
+  // JSON.parse('null') succeeds and yields null, and 'true' yields a boolean.
+  if (!data || typeof data !== 'object') return '';
 
   const sessionId = data.session_id;
   if (!sessionId) return '';
@@ -35,17 +37,26 @@ function main(raw) {
   if (!metrics) return '';
   if (isStale(metrics, opts.monitor.staleSeconds)) return '';
 
-  const result = decide(metrics, readSentinel(sessionId), opts.monitor);
-
-  // The debounce counter advances whether or not we speak, so persist it
-  // before deciding to stay quiet.
-  if (result.sentinel) writeSentinel(sessionId, result.sentinel);
-  if (!result.emit) return '';
-
-  // Only the context-injection events accept this envelope; on any other
-  // event the counter above has still been updated, but we say nothing.
+  // Whether this event can carry a message is an input to the decision, not a
+  // filter on its output: deciding first and discarding after would let a
+  // Stop or PreCompact event consume the warning and reset the debounce, and
+  // the model would never hear it.
   const eventName = (data.hook_event_name || '').trim();
-  if (!supportsInjection(eventName)) return '';
+  const canInject = supportsInjection(eventName);
+
+  const result = decide(metrics, readSentinel(sessionId), opts.monitor, canInject);
+
+  if (result.clearSentinel) {
+    clearSentinel(sessionId);
+    return '';
+  }
+
+  // Persist before speaking, and stay silent if the write failed. The absence
+  // of a sentinel reads as "never warned", so warning anyway on an unwritable
+  // temp directory would re-warn on every single tool call, forever — the
+  // exact thing the debounce exists to prevent.
+  if (result.sentinel && !writeSentinel(sessionId, result.sentinel)) return '';
+  if (!result.emit || !canInject) return '';
 
   return JSON.stringify({
     hookSpecificOutput: {
@@ -58,6 +69,9 @@ function main(raw) {
 if (require.main === module) {
   let input = '';
   const timer = setTimeout(() => process.exit(0), STDIN_TIMEOUT_MS);
+  // A consumer that closes the pipe early would otherwise kill the process
+  // with EPIPE, which the host reports as a hook error.
+  process.stdout.on('error', () => {});
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => { input += chunk; });
   process.stdin.on('error', () => process.exit(0));
@@ -69,8 +83,10 @@ if (require.main === module) {
     } catch (e) {
       out = '';
     }
+    // process.exit() can truncate a pipe write that hasn't flushed; setting
+    // the code lets Node drain stdout and exit on its own.
     if (out) process.stdout.write(out);
-    process.exit(0);
+    process.exitCode = 0;
   });
 }
 

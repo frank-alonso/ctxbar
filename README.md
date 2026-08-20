@@ -15,18 +15,23 @@ the model as well.
 
 ## What it does
 
-**A meter that measures the right thing.** Claude Code holds back part of the
-context window to run auto-compaction in. That reserve is not yours to spend, so a
-bar drawn straight from the reported percentage reads comfortable right up until
-the moment it isn't. `ctxbar` rescales against the reserve: **100% means
-auto-compaction is firing now**, not "the raw window is theoretically full."
+**A meter that measures the right thing.** Auto-compaction is what actually ends
+a train of thought, and it fires at a *token threshold* — one you can move with
+`/autocompact`, the `--autocompact` flag, the `autoCompactWindow` setting, or
+`CLAUDE_CODE_AUTO_COMPACT_WINDOW`. That threshold is not in the status line
+payload, so `ctxbar` resolves it the same way Claude Code does and measures
+against it: **100% means auto-compaction is firing now.**
+
+By default compaction happens at the model's context limit, so the bar agrees
+with `/context`. Lower the threshold and the bar correctly runs ahead of it —
+`/autocompact 600k` on a 1M window puts 500k of context at 83%, not 50%.
 
 **Colour that escalates.** Green under 50%, yellow at 50, orange at 65, and a
 blinking red 💀 at 80 — the point past which you want to be finishing something,
 not starting it.
 
-**A model that knows too.** An optional `PostToolUse` hook reads the same numbers
-and quietly tells Claude when context is running low, so it can wrap up instead of
+**A model that knows too.** An optional `PostToolUse` hook reads those same
+metrics and quietly tells Claude when context is running low, so it can wrap up instead of
 launching a fresh subsystem tour at 92%. Advisory only — it informs the model and
 tells it to raise the matter with you; it never orders it to abandon your work or
 start writing handoff files on its own.
@@ -36,37 +41,42 @@ start writing handoff files on its own.
 ## Install
 
 ```bash
-npx ctxbar install
-```
-
-That writes a `statusLine` entry and a `PostToolUse` hook into
-`~/.claude/settings.json`, then you restart Claude Code. Nothing else is touched,
-and an existing status line from another tool is left alone unless you pass
-`--force`.
-
-From a clone:
-
-```bash
 git clone https://github.com/frank-alonso/ctxbar.git
 cd ctxbar
 node bin/ctxbar.js install
 ```
+
+That writes a `statusLine` entry and a `PostToolUse` hook into
+`~/.claude/settings.json`, then you restart Claude Code. Your other settings are
+preserved and an existing status line from another tool is left alone unless you
+pass `--force`. The first write also leaves a `settings.json.bak` beside it.
+
+Two caveats worth knowing: the file is rewritten with two-space indentation, so
+a differently-formatted `settings.json` gets reformatted; and the command it
+stores embeds absolute paths to this checkout and to your current `node`, so
+moving either means re-running `install`. `ctxbar doctor` checks for exactly
+that.
+
+Once published to npm, `npm i -g ctxbar && ctxbar install` will be the shorter
+route. Avoid `npx` for the install: it burns a path inside npm's transient cache
+into your settings, and the status line dies silently when that cache is pruned.
 
 ### Options
 
 | Flag | Effect |
 | --- | --- |
 | `-g, --global` | Install to your user config directory (default). Honours `CLAUDE_CONFIG_DIR`. |
-| `-l, --local` | Install to `./.claude/settings.json` for one project only. |
+| `-l, --local` | Install to `./.claude/settings.local.json` for one project only. |
+| `--shared` | Install to the committed `./.claude/settings.json`. Bakes machine-specific paths into a shared file — rarely what you want. |
 | `--no-monitor` | Status line only — skip the agent-facing warnings. |
 | `--force` | Replace a status line configured by something else. |
 
 ### Other commands
 
 ```bash
-npx ctxbar preview     # render the bar at several usage levels
-npx ctxbar doctor      # report what is currently wired up
-npx ctxbar uninstall   # take it back out, leaving your other settings intact
+node bin/ctxbar.js preview     # render the bar at several usage levels
+node bin/ctxbar.js doctor      # report what is wired up, and whether it still resolves
+node bin/ctxbar.js uninstall   # take it back out, leaving your other settings intact
 ```
 
 `uninstall` only removes entries pointing at `ctxbar`'s own hooks, so hooks you
@@ -114,7 +124,7 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `blinkCritical` | `true` | Blink in the top band. Some terminals ignore this. |
 | `criticalEmoji` | `💀` | Set `""` to drop it. |
 | `thresholds` | `50 / 65 / 80` | Used-percent at which each colour takes over. |
-| `autoCompactBufferPct` | `16.5` | The reserve to rescale against. Overridden automatically when `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set. |
+| `autoCompactWindow` | `null` | Token count at which compaction fires. `null` reads it from `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then your `autoCompactWindow` setting, then the model's limit. Accepts `200000`, `500k`, `1M`, or a bare `100`–`1000` meaning thousands. |
 | `contextWindowFallback` | `1000000` | Window size assumed when the host reports none. |
 
 ### Monitor options
@@ -144,7 +154,7 @@ CTXBAR_SHOW_PERCENT=0
 CTXBAR_EMOJI=🔥
 CTXBAR_BLINK=0
 CTXBAR_COLOR=0
-CTXBAR_BUFFER_PCT=20
+CTXBAR_COMPACT_WINDOW=600k
 CTXBAR_WINDOW_SIZE=1000000
 CTXBAR_MONITOR=0
 CTXBAR_MONITOR_WARN=40
@@ -175,23 +185,22 @@ Claude Code pipes a JSON payload to the status line command on every repaint:
 }
 ```
 
-`hooks/ctxbar-statusline.js` renders that to a line. The normalization is one
-expression:
+`hooks/ctxbar-statusline.js` renders that to a line. The percentage is measured
+against the compaction threshold rather than the window:
 
 ```js
-const usableRemaining = Math.max(0, ((remaining - bufferPct) / (100 - bufferPct)) * 100);
-const used = Math.round(100 - usableRemaining);
+const threshold = resolveCompactionThreshold(windowSize, opts, env);
+const used = Math.round((tokens / threshold) * 100);
 ```
+
+Token counts are **input-only** — input plus cache reads and writes, excluding
+output — because that is how Claude Code derives its own percentage. Counting
+differently would quietly disagree with `/context`.
 
 The monitor hook runs on a different event and never sees the context window at
 all, so the status line leaves it a small JSON file in the temp directory keyed by
 session id — remaining percentage, used percentage, and a timestamp. The monitor
 reads it after each tool call and decides whether to speak.
-
-Token counts, when enabled, are **input-only** — input plus cache reads and
-writes, excluding output tokens. That is how Claude Code calculates its own
-percentage, and a bar that counted differently would quietly disagree with
-`/context`.
 
 One deliberate wrinkle: the bridge file records the **raw** used-percentage, not
 the normalized one. The bar answers "how much usable room is left"; a warning
@@ -215,7 +224,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 95 assertions, no dependencies
+npm test              # 144 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 

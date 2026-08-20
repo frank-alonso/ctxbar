@@ -1,5 +1,10 @@
 {
-  "segments": ["model", "dir", "branch", "context"],
+  "segments": [
+    "model",
+    "dir",
+    "branch",
+    "context"
+  ],
   "separator": " │ ",
   "bar": {
     "width": 10,
@@ -10,8 +15,13 @@
     "color": true,
     "blinkCritical": true,
     "criticalEmoji": "💀",
-    "thresholds": { "ok": 50, "warn": 65, "high": 80 },
-    "autoCompactBufferPct": 16.5
+    "thresholds": {
+      "ok": 50,
+      "warn": 65,
+      "high": 80
+    },
+    "autoCompactWindow": null,
+    "contextWindowFallback": 1000000
   },
   "monitor": {
     "enabled": true,

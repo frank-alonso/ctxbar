@@ -91,3 +91,48 @@ describe('buildMessage', () => {
     assert.ok(/do not autonomously/i.test(msg));
   });
 });
+
+describe('decide — event suppression', () => {
+  const metrics = remaining => ({ remaining_percentage: remaining, used_pct: 100 - remaining });
+
+  it('does not spend the warning on an event that cannot deliver it', () => {
+    // A Stop or PreCompact event used to consume the emission and reset the
+    // debounce to zero, so the model never heard about it.
+    const r = decide(metrics(30), null, mon, false);
+    assert.strictEqual(r.emit, false);
+    assert.notStrictEqual(r.sentinel.callsSinceWarn, 0);
+  });
+
+  it('still delivers on the next event that can inject', () => {
+    const suppressed = decide(metrics(30), null, mon, false);
+    const delivered = decide(metrics(30), suppressed.sentinel, mon, true);
+    assert.strictEqual(delivered.emit, true);
+  });
+
+  it('treats an omitted flag as deliverable, for callers that do not pass one', () => {
+    assert.strictEqual(decide(metrics(30), null, mon).emit, true);
+  });
+});
+
+describe('decide — recovery after compaction', () => {
+  const metrics = remaining => ({ remaining_percentage: remaining, used_pct: 100 - remaining });
+
+  it('asks for the debounce state to be cleared once context recovers', () => {
+    const r = decide(metrics(90), { callsSinceWarn: 2, lastLevel: 'warning' }, mon, true);
+    assert.strictEqual(r.emit, false);
+    assert.strictEqual(r.clearSentinel, true);
+  });
+
+  it('does not ask for a clear when there was no state to begin with', () => {
+    assert.strictEqual(decide(metrics(90), null, mon, true).clearSentinel, false);
+  });
+
+  it('warns immediately on the next crossing after a recovery', () => {
+    // Without the clear, the stale counter swallowed the first warning of the
+    // new cycle — the one most worth hearing.
+    const recovered = decide(metrics(90), { callsSinceWarn: 2, lastLevel: 'warning' }, mon, true);
+    assert.strictEqual(recovered.clearSentinel, true);
+    const afterClear = decide(metrics(35), null, mon, true);
+    assert.strictEqual(afterClear.emit, true);
+  });
+});

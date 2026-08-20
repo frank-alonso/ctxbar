@@ -3,3 +3,4 @@ npm-debug.log*
 .DS_Store
 *.tgz
 .ctxbar.json
+.claude/
