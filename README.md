@@ -16,15 +16,27 @@ the model as well.
 ## What it does
 
 **A meter that measures the right thing.** Auto-compaction is what actually ends
-a train of thought, and it fires at a *token threshold* — one you can move with
-`/autocompact`, the `--autocompact` flag, the `autoCompactWindow` setting, or
-`CLAUDE_CODE_AUTO_COMPACT_WINDOW`. That threshold is not in the status line
-payload, so `ctxbar` resolves it the same way Claude Code does and measures
-against it: **100% means auto-compaction is firing now.**
+a train of thought, and it does not fire when the window fills. Claude Code holds
+back room for one full model response, capped at 20,000 tokens, plus 13,000 of
+headroom — so on a 1M window it compacts at **967,000**, and on 200K at
+**167,000**. `ctxbar` computes that reserve rather than hardcoding it, so it stays
+right when your model's output limit or compaction window differs:
 
-By default compaction happens at the model's context limit, so the bar agrees
-with `/context`. Lower the threshold and the bar correctly runs ahead of it —
-`/autocompact 600k` on a 1M window puts 500k of context at 83%, not 50%.
+```
+effective = window − min(maxOutputTokens, 20000)
+compacts  = effective − 13000
+```
+
+**100% means compaction is firing now.** Not "the window is theoretically full",
+which is a number nothing in your session actually reacts to.
+
+**Both arms, not just one.** Compaction can also arm *early*, around 20% below
+the hard threshold — 72% of a 200K window against the hard arm's 83.5%. That gap
+is why compaction seems to fire at wildly different points, and the bar marks it:
+
+```
+████████╎░  the ╎ is where it may go early
+```
 
 **Colour that escalates.** Green under 50%, yellow at 50, orange at 65, and a
 blinking red 💀 at 80 — the point past which you want to be finishing something,
@@ -124,7 +136,10 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `blinkCritical` | `true` | Blink in the top band. Some terminals ignore this. |
 | `criticalEmoji` | `💀` | Set `""` to drop it. |
 | `thresholds` | `50 / 65 / 80` | Used-percent at which each colour takes over. |
-| `autoCompactWindow` | `null` | Token count at which compaction fires. `null` reads it from `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then your `autoCompactWindow` setting, then the model's limit. Accepts `200000`, `500k`, `1M`, or a bare `100`–`1000` meaning thousands. |
+| `autoCompactWindow` | `null` | Window to measure against, before the reserve is subtracted. `null` reads `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, then your `autoCompactWindow` setting, then the model's limit. Accepts `200000`, `500k`, `1M`, or a bare `100`–`1000` meaning thousands. |
+| `maxOutputTokens` | `null` | Your model's max output, which sets part of the reserve. Only matters below 20,000. Read from `CLAUDE_CODE_MAX_OUTPUT_TOKENS` when unset. |
+| `showEarlyArm` | `true` | Mark where compaction may arm early. |
+| `earlyArmChar` | `╎` | The mark. |
 | `contextWindowFallback` | `1000000` | Window size assumed when the host reports none. |
 
 ### Monitor options
@@ -156,6 +171,9 @@ CTXBAR_BLINK=0
 CTXBAR_COLOR=0
 CTXBAR_COMPACT_WINDOW=600k
 CTXBAR_WINDOW_SIZE=1000000
+CTXBAR_MAX_OUTPUT_TOKENS=4096
+CTXBAR_EARLY_ARM=0
+CTXBAR_EARLY_ARM_CHAR=|
 CTXBAR_MONITOR=0
 CTXBAR_MONITOR_WARN=40
 CTXBAR_MONITOR_CRITICAL=20
@@ -189,9 +207,13 @@ Claude Code pipes a JSON payload to the status line command on every repaint:
 against the compaction threshold rather than the window:
 
 ```js
-const threshold = resolveCompactionThreshold(windowSize, opts, env);
-const used = Math.round((tokens / threshold) * 100);
+const { hard, early } = compactionArms(windowSize, opts, env);
+const used = Math.round((tokens / hard) * 100);
 ```
+
+The window itself follows Claude Code's own precedence — the environment
+variable, then your saved `autoCompactWindow` setting, then the model's limit —
+and is capped at the model's window, as Claude Code caps it.
 
 Token counts are **input-only** — input plus cache reads and writes, excluding
 output — because that is how Claude Code derives its own percentage. Counting
@@ -224,7 +246,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 144 tests, no dependencies
+npm test              # 153 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 

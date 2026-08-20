@@ -43,31 +43,64 @@ describe('parseTokenAmount', () => {
   });
 });
 
-describe('resolveCompactionThreshold', () => {
-  it('defaults to the window, which is where compaction fires by default', () => {
-    assert.strictEqual(m.resolveCompactionThreshold(1000000, opts, {}), 1000000);
-    assert.strictEqual(m.resolveCompactionThreshold(200000, opts, {}), 200000);
+describe('compactionArms', () => {
+  it('reproduces the documented thresholds on a 1M window', () => {
+    // window - min(maxOut, 20000) = 980,000; hard = -13,000; early = -20%.
+    const a = m.compactionArms(1000000, opts, {});
+    assert.strictEqual(a.effective, 980000);
+    assert.strictEqual(a.hard, 967000);   // matches the published ~967K default
+    assert.strictEqual(a.early, 784000);
   });
+
+  it('reproduces them on a 200K window', () => {
+    const a = m.compactionArms(200000, opts, {});
+    assert.strictEqual(a.effective, 180000);
+    assert.strictEqual(a.hard, 167000);
+    assert.strictEqual(a.early, 144000);
+  });
+
+  it('explains the 72%-vs-83% gap as two arms of one window', () => {
+    const a = m.compactionArms(200000, opts, {});
+    assert.strictEqual(Math.round((a.early / 200000) * 100), 72);
+    assert.strictEqual(Math.round((a.hard / 200000) * 1000) / 10, 83.5);
+  });
+
+  it('shrinks the reserve for a model with a smaller output limit', () => {
+    // Derived, not a hardcoded 33,000: at maxOut 4096 the reserve is 17,096.
+    const a = m.compactionArms(200000, opts, { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '4096' });
+    assert.strictEqual(a.effective, 195904);
+    assert.strictEqual(a.hard, 182904);
+  });
+
   it('honours the environment variable above everything else', () => {
     const configured = resolveConfig({ file: { bar: { autoCompactWindow: '900k' } }, env: {} });
-    assert.strictEqual(
-      m.resolveCompactionThreshold(1000000, configured, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' }),
-      500000
-    );
+    const a = m.compactionArms(1000000, configured, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500000' });
+    assert.strictEqual(a.window, 500000);
+    assert.strictEqual(a.hard, 467000);
   });
+
   it('falls back to the configured window when the environment is silent', () => {
-    const configured = resolveConfig({ file: { bar: { autoCompactWindow: '967k' } }, env: {} });
-    assert.strictEqual(m.resolveCompactionThreshold(1000000, configured, {}), 967000);
+    const configured = resolveConfig({ file: { bar: { autoCompactWindow: '600k' } }, env: {} });
+    assert.strictEqual(m.compactionArms(1000000, configured, {}).hard, 567000);
   });
-  it('caps at the context window, as Claude Code does', () => {
+
+  it('caps a configured window at the model\'s own, as Claude Code does', () => {
     const configured = resolveConfig({ file: { bar: { autoCompactWindow: '5M' } }, env: {} });
-    assert.strictEqual(m.resolveCompactionThreshold(200000, configured, {}), 200000);
+    assert.strictEqual(m.compactionArms(200000, configured, {}).window, 200000);
   });
+
   it('ignores an unparseable environment value instead of collapsing the scale', () => {
     assert.strictEqual(
       m.resolveCompactionThreshold(1000000, opts, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1e5' }),
-      1000000
+      967000
     );
+  });
+
+  it('keeps the early arm at or below the hard arm', () => {
+    for (const size of [100000, 200000, 500000, 1000000]) {
+      const a = m.compactionArms(size, opts, {});
+      assert.ok(a.early <= a.hard, `early ${a.early} <= hard ${a.hard} at ${size}`);
+    }
   });
 });
 
@@ -186,10 +219,15 @@ describe('readMetrics', () => {
     assert.strictEqual(m.readMetrics({ context_window: { remaining_percentage: 'abc' } }, opts, {}), null);
   });
   it('reports tokens, threshold and percent together', () => {
-    const r = m.readMetrics(withTokens(500000), opts, {});
-    assert.strictEqual(r.tokens, 500000);
-    assert.strictEqual(r.threshold, 1000000);
+    const r = m.readMetrics(withTokens(483500), opts, {});
+    assert.strictEqual(r.tokens, 483500);
+    assert.strictEqual(r.threshold, 967000);
     assert.strictEqual(r.usedPct, 50);
+  });
+  it('reports where the early arm falls on the bar', () => {
+    const r = m.readMetrics(withTokens(100000), opts, {});
+    assert.strictEqual(r.earlyThreshold, 784000);
+    assert.strictEqual(r.earlyPct, 81);
   });
   it('keeps the raw percentage distinct from the compaction-relative one', () => {
     const payload = {
@@ -202,7 +240,7 @@ describe('readMetrics', () => {
     const lowered = resolveConfig({ file: { bar: { autoCompactWindow: '600k' } }, env: {} });
     const r = m.readMetrics(payload, lowered, {});
     assert.strictEqual(r.rawUsedPct, 50);   // what /context reports
-    assert.strictEqual(r.usedPct, 83);      // how close compaction actually is
+    assert.strictEqual(r.usedPct, 88);      // how close compaction actually is
   });
 });
 
@@ -214,7 +252,7 @@ describe('renderMeter', () => {
   it('colours by severity', () => {
     assert.ok(m.renderMeter(withTokens(100000), opts, {}).startsWith(m.ANSI.green));
     assert.ok(m.renderMeter(withTokens(550000), opts, {}).startsWith(m.ANSI.yellow));
-    assert.ok(m.renderMeter(withTokens(700000), opts, {}).startsWith(m.ANSI.orange));
+    assert.ok(m.renderMeter(withTokens(680000), opts, {}).startsWith(m.ANSI.orange));
     assert.ok(m.renderMeter(withTokens(900000), opts, {}).startsWith(m.ANSI.blinkRed));
   });
   it('flags only the critical band with the emoji', () => {
@@ -235,10 +273,33 @@ describe('renderMeter', () => {
     assert.ok(m.renderMeter(withTokens(156000), tokens, {}).indexOf('(156k)') !== -1);
   });
   it('tracks a lowered compaction window', () => {
-    const early = m.renderMeter(withTokens(500000), opts, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '600000' });
-    const normal = m.renderMeter(withTokens(500000), opts, {});
-    assert.notStrictEqual(early, normal);
-    assert.ok(early.indexOf('83%') !== -1);
+    const lowered = m.renderMeter(withTokens(483500), opts, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '600000' });
+    const normal = m.renderMeter(withTokens(483500), opts, {});
+    assert.notStrictEqual(lowered, normal);
+    assert.ok(lowered.indexOf('85%') !== -1);
     assert.ok(normal.indexOf('50%') !== -1);
+  });
+});
+
+describe('early-arm marker', () => {
+  it('marks the cell where compaction may arm early', () => {
+    const bar = m.renderBar(10, opts, 81);
+    assert.strictEqual(bar.indexOf(opts.earlyArmChar), 8);
+    assert.strictEqual(bar.length, opts.width);
+  });
+  it('does not punch a hole in the filled part of the bar', () => {
+    // Once usage is past the early arm the mark has nothing left to warn about.
+    const bar = m.renderBar(95, opts, 81);
+    assert.strictEqual(bar.indexOf(opts.earlyArmChar), -1);
+    assert.strictEqual(bar, opts.filledChar.repeat(9) + opts.emptyChar);
+  });
+  it('is omitted when switched off', () => {
+    const off = resolveConfig({ file: { bar: { showEarlyArm: false } }, env: {} });
+    assert.strictEqual(m.renderMeter(withTokens(100000), off, {}).indexOf(opts.earlyArmChar), -1);
+  });
+  it('keeps the bar exactly one cell per column', () => {
+    for (const pct of [0, 25, 50, 81, 99, 100]) {
+      assert.strictEqual(m.renderBar(pct, opts, 81).length, opts.width);
+    }
   });
 });

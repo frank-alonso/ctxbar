@@ -266,14 +266,14 @@ function uninstall(opts) {
 function preview(opts) {
   const config = resolveConfig({ dir: opts.cwd });
   console.log(`\n${c.bold}ctxbar preview${c.reset} ${c.dim}(width ${config.width}, thresholds ${config.thresholds.ok}/${config.thresholds.warn}/${config.thresholds.high})${c.reset}\n`);
-  for (const remaining of [100, 90, 70, 55, 45, 35, 25, 18]) {
+  for (const remaining of [100, 90, 70, 55, 45, 30, 20, 10, 4]) {
     const line = renderStatusline({
       model: { display_name: 'Claude Opus 5' },
       workspace: { current_dir: opts.cwd },
       context_window: {
         remaining_percentage: remaining,
         context_window_size: 1000000,
-        total_input_tokens: Math.round((100 - remaining) / 100 * 1000000),
+        total_input_tokens: Math.round(((100 - remaining) / 100) * 1000000),
       },
     }, config, { cwd: opts.cwd, env: process.env, getBranch: () => 'main' });
     console.log(`  ${c.dim}${String(remaining).padStart(3)}% left${c.reset}  ${line}`);
