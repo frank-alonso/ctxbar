@@ -12,6 +12,7 @@ const { resolveConfig } = require('../lib/config');
 const { renderStatusline } = require('../lib/statusline');
 const { readMetrics } = require('../lib/meter');
 const { writeBridge } = require('../lib/bridge');
+const { readHistory, appendSample, writeHistory, secondsUntil } = require('../lib/history');
 const { execFileSync } = require('child_process');
 
 const STDIN_TIMEOUT_MS = 3000;
@@ -45,6 +46,20 @@ function main(raw) {
   // Hand the monitor hook the metrics it can't see for itself. Best-effort:
   // the status line still renders if this fails.
   const metrics = readMetrics(data, opts, process.env);
+  let etaSeconds = null;
+
+  if (metrics && opts.showEta && metrics.tokens > 0) {
+    // Each repaint contributes one sample; the rate comes from how the series
+    // has moved. Entirely best-effort — a status line that could not write its
+    // history still renders, just without an estimate.
+    try {
+      const now = Math.floor(Date.now() / 1000);
+      const samples = appendSample(readHistory(data.session_id), now, metrics.tokens);
+      writeHistory(data.session_id, samples);
+      etaSeconds = secondsUntil(samples, metrics.tokens, metrics.threshold);
+    } catch (e) { /* no estimate this render */ }
+  }
+
   if (metrics) {
     writeBridge(data.session_id, {
       remainingPct: Math.max(0, 100 - metrics.usedPct),
@@ -60,6 +75,7 @@ function main(raw) {
     cwd,
     env: process.env,
     now: Math.floor(Date.now() / 1000),
+    etaSeconds,
     getBranch: () => gitBranch(cwd),
   });
 }

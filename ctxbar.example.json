@@ -22,7 +22,10 @@
       "high": 80
     },
     "autoCompactWindow": null,
-    "contextWindowFallback": 1000000
+    "contextWindowFallback": 1000000,
+    "showEta": true,
+    "etaHorizonSeconds": 14400,
+    "trustReportedWindow": false
   },
   "monitor": {
     "enabled": true,
@@ -39,10 +42,11 @@
   "usage": {
     "showFiveHour": true,
     "showSevenDay": true,
-    "showReset": "auto",
+    "showReset": true,
     "detail": "compact",
     "showCost": true,
     "showDuration": true,
-    "showLines": false
+    "showLines": false,
+    "resetFormat": "duration"
   }
 }

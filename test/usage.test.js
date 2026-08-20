@@ -139,8 +139,19 @@ describe('renderLimits', () => {
     },
   };
 
-  it('stays quiet while both windows are comfortable', () => {
-    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24%  7d 41%');
+  it('shows both windows with the time until each resets', () => {
+    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24% (2h)  7d 41% (3d)');
+  });
+
+  it('can show the reset as a wall-clock time instead of a countdown', () => {
+    const clock = resolveConfig({ file: { bar: { color: false }, usage: { resetFormat: 'clock' } }, env: {} });
+    const rendered = u.renderLimits(payload, clock, NOW);
+    assert.ok(/\d(am|pm)\)/.test(rendered), rendered);
+  });
+
+  it('narrows the countdown to the actionable moments when set to auto', () => {
+    const auto = resolveConfig({ file: { bar: { color: false }, usage: { showReset: 'auto' } }, env: {} });
+    assert.strictEqual(u.renderLimits(payload, auto, NOW), '5h 24%  7d 41%');
   });
 
   it('renders nothing at all when rate limits are absent', () => {
@@ -151,7 +162,7 @@ describe('renderLimits', () => {
 
   it('renders whichever window is present when the other is missing', () => {
     const partial = { rate_limits: { seven_day: payload.rate_limits.seven_day } };
-    assert.strictEqual(u.renderLimits(partial, opts, NOW), '7d 41%');
+    assert.strictEqual(u.renderLimits(partial, opts, NOW), '7d 41% (3d)');
   });
 
   it('omits a window whose percentage is missing rather than showing 0%', () => {
@@ -161,12 +172,7 @@ describe('renderLimits', () => {
 
   it('honours the per-window switches', () => {
     const only5h = resolveConfig({ file: { bar: { color: false }, usage: { showSevenDay: false } }, env: {} });
-    assert.strictEqual(u.renderLimits(payload, only5h, NOW), '5h 24%');
-  });
-
-  it('forces the countdown on when explicitly asked', () => {
-    const always = resolveConfig({ file: { bar: { color: false }, usage: { showReset: true } }, env: {} });
-    assert.strictEqual(u.renderLimits(payload, always, NOW), '5h 24% (2h)  7d 41% (3d)');
+    assert.strictEqual(u.renderLimits(payload, only5h, NOW), '5h 24% (2h)');
   });
 
   it('suppresses the countdown entirely when told to', () => {
@@ -178,7 +184,7 @@ describe('renderLimits', () => {
 
   it('marks a window running ahead of its clock', () => {
     const hot = { rate_limits: { five_hour: { used_percentage: 62, resets_at: NOW + 3 * 3600 } } };
-    assert.strictEqual(u.renderLimits(hot, opts, NOW), '5h 62%\u21E1');
+    assert.strictEqual(u.renderLimits(hot, opts, NOW), '5h 62%\u21E1 (3h)');
   });
 
   it('shows the countdown once the number is worth acting on', () => {
@@ -203,7 +209,7 @@ describe('renderLimits', () => {
   it('shows the projected figure instead of the mark in verbose mode', () => {
     const verbose = resolveConfig({ file: { bar: { color: false }, usage: { detail: 'verbose', showSevenDay: false } }, env: {} });
     const hot = { rate_limits: { five_hour: { used_percentage: 62, resets_at: NOW + 3 * 3600 } } };
-    assert.strictEqual(u.renderLimits(hot, verbose, NOW), '5h 62% →155%');
+    assert.strictEqual(u.renderLimits(hot, verbose, NOW), '5h 62% →155% (3h)');
   });
 
   it('colours by the rate-limit bands, not the context bands', () => {
@@ -257,7 +263,7 @@ describe('usage segments in the status line', () => {
     const cfg = resolveConfig({ file: { bar: { color: false }, segments: ['model', 'session', 'limits'] }, env: {} });
     assert.strictEqual(
       renderStatusline(payload, cfg, { now: NOW, env: {} }),
-      'Opus 5 │ $0.50 · 45m │ 7d 41%'
+      'Opus 5 │ $0.50 · 45m │ 7d 41% (3d)'
     );
   });
 

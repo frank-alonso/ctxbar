@@ -42,6 +42,18 @@ is why compaction seems to fire at wildly different points, and the bar marks it
 blinking red 💀 at 80 — the point past which you want to be finishing something,
 not starting it.
 
+**It tells you when, not just how much.** From the rate the window has actually
+been filling, the bar projects how long is left:
+
+```
+███████░╎░ 72% ~14m
+```
+
+Every other status line answers "how full is it". The question people actually
+have is "how long have I got", and that is the one this answers. It stays
+silent until it has enough history to mean it, and forgets everything before a
+compaction rather than averaging across the cliff.
+
 **A model that knows too.** An optional `PostToolUse` hook reads those same
 metrics and quietly tells Claude when context is running low, so it can wrap up instead of
 launching a fresh subsystem tour at 92%. Advisory only — it informs the model and
@@ -143,6 +155,23 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `showEarlyArm` | `true` | Mark where compaction may arm early. |
 | `earlyArmChar` | `╎` | The mark. |
 | `contextWindowFallback` | `1000000` | Window size assumed when the host reports none. |
+| `showEta` | `true` | Project time until compaction from the fill rate. |
+| `etaHorizonSeconds` | `14400` | Beyond this the estimate is suppressed — it isn't news yet. |
+| `trustReportedWindow` | `false` | Take the host's window at face value. See below. |
+| `windowOverride` | `null` | Force a window size outright. |
+
+### When the host misreports the window
+
+Claude Code has been observed reporting a 200K context window on sessions
+actually running 1M, which pegs the meter at 100% within minutes. Two
+independent signals correct it: a model naming itself extended-context
+(`[1m]`, `1M context`), and a token count that already exceeds the window it
+was supposedly capped at — which cannot happen, and so proves the report
+wrong.
+
+The correction only ever moves upward, and only to a window size the host
+actually uses. Set `trustReportedWindow: true` to disable it, or
+`windowOverride` to state the size yourself.
 
 ### Usage options
 
@@ -176,7 +205,8 @@ there is no pace left to run ahead of.
 | Key | Default | Notes |
 | --- | --- | --- |
 | `showFiveHour` / `showSevenDay` | `true` | Which rate-limit windows to show. |
-| `showReset` | `'auto'` | Countdown to the window reset, `(2h)`. `'auto'` shows it once the number is worth acting on; `true`/`false` force it. |
+| `showReset` | `true` | Countdown to the window reset, `(2h)`. `'auto'` shows it once the number is worth acting on; `true`/`false` force it. |
+| `resetFormat` | `'duration'` | `'clock'` renders the reset as a wall-clock time, `(3:45pm)`, instead of a countdown. |
 | `detail` | `'compact'` | `'verbose'` swaps the `⇡` mark for the projected figure, `→155%`. |
 | `showCost` / `showDuration` | `true` | Session cost and wall-clock time. |
 | `showLines` | `false` | Lines added and removed, `+156/-23`. |
@@ -221,6 +251,11 @@ CTXBAR_LIMIT_THRESHOLDS=50,75,90
 CTXBAR_SHOW_5H=1
 CTXBAR_SHOW_7D=1
 CTXBAR_SHOW_RESET=auto
+CTXBAR_RESET_FORMAT=clock
+CTXBAR_SHOW_ETA=0
+CTXBAR_ETA_HORIZON=7200
+CTXBAR_TRUST_WINDOW=1
+CTXBAR_WINDOW_OVERRIDE=1000000
 CTXBAR_USAGE_DETAIL=verbose
 CTXBAR_SHOW_COST=1
 CTXBAR_SHOW_DURATION=1
@@ -297,7 +332,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 197 tests, no dependencies
+npm test              # 221 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 
@@ -312,6 +347,7 @@ hooks/ctxbar-statusline.js status line hook (stdin → line)
 hooks/ctxbar-monitor.js    PostToolUse hook (stdin → advisory)
 lib/meter.js               compaction math, bar rendering, colour
 lib/usage.js               session cost and rate-limit segments
+lib/history.js             per-session fill rate, for the ETA
 lib/statusline.js          segment composition
 lib/monitor.js             warn/escalate/debounce decisions
 lib/bridge.js              the temp file between the two hooks
