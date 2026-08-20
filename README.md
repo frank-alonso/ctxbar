@@ -123,6 +123,8 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `dir` | Basename of the working directory |
 | `branch` | Current git branch, if any |
 | `context` | The meter |
+| `session` | This session's cost and elapsed time — `$0.12 · 45m` |
+| `limits` | Rate-limit usage — `5h 24% ↻2h · 7d 41% ↻3d` |
 
 ### Bar options
 
@@ -141,6 +143,29 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `showEarlyArm` | `true` | Mark where compaction may arm early. |
 | `earlyArmChar` | `╎` | The mark. |
 | `contextWindowFallback` | `1000000` | Window size assumed when the host reports none. |
+
+### Usage options
+
+`session` reads the payload's `cost` block, which is always present. Cost is
+Claude Code's own client-side estimate and resets when `/clear` starts a new
+session, so treat it as indicative rather than a bill.
+
+`limits` reads `rate_limits`, which appears **only for Claude.ai subscribers**
+and **only after the first API response** — each window can be absent on its
+own. When it's missing the segment renders nothing rather than a misleading
+`0%`.
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `showFiveHour` / `showSevenDay` | `true` | Which rate-limit windows to show. |
+| `showReset` | `true` | Append the countdown to the window reset, `↻3d`. |
+| `showPace` | `false` | Append consumption against elapsed time: `+20` means you're burning the window faster than the clock, `-20` means comfortably behind. |
+| `showCost` / `showDuration` | `true` | Session cost and wall-clock time. |
+| `showLines` | `false` | Lines added and removed, `+156/-23`. |
+
+Rate limits get their own colour bands via `limitThresholds` (default
+`50 / 75 / 90`), separate from the context bar's — 80% of a weekly allowance
+warrants more alarm than 80% of one conversation.
 
 ### Monitor options
 
@@ -174,6 +199,14 @@ CTXBAR_WINDOW_SIZE=1000000
 CTXBAR_MAX_OUTPUT_TOKENS=4096
 CTXBAR_EARLY_ARM=0
 CTXBAR_EARLY_ARM_CHAR=|
+CTXBAR_LIMIT_THRESHOLDS=50,75,90
+CTXBAR_SHOW_5H=1
+CTXBAR_SHOW_7D=1
+CTXBAR_SHOW_RESET=1
+CTXBAR_SHOW_PACE=1
+CTXBAR_SHOW_COST=1
+CTXBAR_SHOW_DURATION=1
+CTXBAR_SHOW_LINES=1
 CTXBAR_MONITOR=0
 CTXBAR_MONITOR_WARN=40
 CTXBAR_MONITOR_CRITICAL=20
@@ -246,7 +279,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 153 tests, no dependencies
+npm test              # 179 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 
@@ -259,7 +292,8 @@ renderer without feeding stdin to a subprocess.
 bin/ctxbar.js              CLI: install, uninstall, preview, doctor
 hooks/ctxbar-statusline.js status line hook (stdin → line)
 hooks/ctxbar-monitor.js    PostToolUse hook (stdin → advisory)
-lib/meter.js               normalization, bar rendering, colour
+lib/meter.js               compaction math, bar rendering, colour
+lib/usage.js               session cost and rate-limit segments
 lib/statusline.js          segment composition
 lib/monitor.js             warn/escalate/debounce decisions
 lib/bridge.js              the temp file between the two hooks

@@ -56,7 +56,12 @@ function main(raw) {
     });
   }
 
-  return renderStatusline(data, opts, { cwd, env: process.env, getBranch: () => gitBranch(cwd) });
+  return renderStatusline(data, opts, {
+    cwd,
+    env: process.env,
+    now: Math.floor(Date.now() / 1000),
+    getBranch: () => gitBranch(cwd),
+  });
 }
 
 if (require.main === module) {

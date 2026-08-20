@@ -7,6 +7,7 @@ require('./meter.test');
 require('./config.test');
 require('./bridge.test');
 require('./monitor.test');
+require('./usage.test');
 require('./install.test');
 
 process.exit(report() ? 0 : 1);

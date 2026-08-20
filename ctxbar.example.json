@@ -2,8 +2,9 @@
   "segments": [
     "model",
     "dir",
-    "branch",
-    "context"
+    "context",
+    "session",
+    "limits"
   ],
   "separator": " │ ",
   "bar": {
@@ -29,5 +30,19 @@
     "criticalRemaining": 25,
     "debounceCalls": 5,
     "staleSeconds": 60
+  },
+  "limitThresholds": {
+    "ok": 50,
+    "warn": 75,
+    "high": 90
+  },
+  "usage": {
+    "showFiveHour": true,
+    "showSevenDay": true,
+    "showReset": true,
+    "showPace": false,
+    "showCost": true,
+    "showDuration": true,
+    "showLines": false
   }
 }

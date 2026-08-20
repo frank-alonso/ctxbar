@@ -267,15 +267,21 @@ function preview(opts) {
   const config = resolveConfig({ dir: opts.cwd });
   console.log(`\n${c.bold}ctxbar preview${c.reset} ${c.dim}(width ${config.width}, thresholds ${config.thresholds.ok}/${config.thresholds.warn}/${config.thresholds.high})${c.reset}\n`);
   for (const remaining of [100, 90, 70, 55, 45, 30, 20, 10, 4]) {
+    const now = Math.floor(Date.now() / 1000);
     const line = renderStatusline({
       model: { display_name: 'Claude Opus 5' },
       workspace: { current_dir: opts.cwd },
+      cost: { total_cost_usd: 2.4 * ((100 - remaining) / 100), total_duration_ms: 2700000 },
+      rate_limits: {
+        five_hour: { used_percentage: 100 - remaining, resets_at: now + 7200 },
+        seven_day: { used_percentage: (100 - remaining) / 2, resets_at: now + 259200 },
+      },
       context_window: {
         remaining_percentage: remaining,
         context_window_size: 1000000,
         total_input_tokens: Math.round(((100 - remaining) / 100) * 1000000),
       },
-    }, config, { cwd: opts.cwd, env: process.env, getBranch: () => 'main' });
+    }, config, { cwd: opts.cwd, env: process.env, now, getBranch: () => 'main' });
     console.log(`  ${c.dim}${String(remaining).padStart(3)}% left${c.reset}  ${line}`);
   }
   console.log('');
