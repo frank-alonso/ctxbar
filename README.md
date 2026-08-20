@@ -124,7 +124,7 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `branch` | Current git branch, if any |
 | `context` | The meter |
 | `session` | This session's cost and elapsed time — `$0.12 · 45m` |
-| `limits` | Rate-limit usage — `5h 24% ↻2h · 7d 41% ↻3d` |
+| `limits` | Rate-limit usage — `5h 24%  7d 41%` |
 
 ### Bar options
 
@@ -159,13 +159,13 @@ It stays quiet until there is something to say, then grows where the problem
 is:
 
 ```
-5h 32% · 7d 35%          both comfortable
-5h 62%▲ · 7d 35%         the 5h window is running ahead of its clock
-5h 88%▲ ↻2h · 7d 35%     close enough that the reset time matters
-5h 100% ↻15m · 7d 35%    spent; all that is left to know is when it returns
+5h 32%  7d 35%           both comfortable
+5h 62%⇡  7d 35%          the 5h window is running ahead of its clock
+5h 88%⇡ (2h)  7d 35%     close enough that the reset time matters
+5h 100% (15m)  7d 35%    spent; all that is left to know is when it returns
 ```
 
-The `▲` marks consumption running ahead of elapsed time — on course to exhaust
+The `⇡` marks consumption running ahead of elapsed time — on course to exhaust
 the window before it resets. Only the direction is shown, never a magnitude:
 the gap between consumption and the clock is not proportional to anything you
 can act on, and its range shrinks toward zero exactly as the outcome becomes
@@ -176,8 +176,8 @@ there is no pace left to run ahead of.
 | Key | Default | Notes |
 | --- | --- | --- |
 | `showFiveHour` / `showSevenDay` | `true` | Which rate-limit windows to show. |
-| `showReset` | `'auto'` | Countdown to the window reset, `↻2h`. `'auto'` shows it once the number is worth acting on; `true`/`false` force it. |
-| `detail` | `'compact'` | `'verbose'` swaps the `▲` mark for the projected figure, `→155%`. |
+| `showReset` | `'auto'` | Countdown to the window reset, `(2h)`. `'auto'` shows it once the number is worth acting on; `true`/`false` force it. |
+| `detail` | `'compact'` | `'verbose'` swaps the `⇡` mark for the projected figure, `→155%`. |
 | `showCost` / `showDuration` | `true` | Session cost and wall-clock time. |
 | `showLines` | `false` | Lines added and removed, `+156/-23`. |
 

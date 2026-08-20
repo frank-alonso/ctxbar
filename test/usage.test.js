@@ -140,7 +140,7 @@ describe('renderLimits', () => {
   };
 
   it('stays quiet while both windows are comfortable', () => {
-    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24% · 7d 41%');
+    assert.strictEqual(u.renderLimits(payload, opts, NOW), '5h 24%  7d 41%');
   });
 
   it('renders nothing at all when rate limits are absent', () => {
@@ -166,38 +166,38 @@ describe('renderLimits', () => {
 
   it('forces the countdown on when explicitly asked', () => {
     const always = resolveConfig({ file: { bar: { color: false }, usage: { showReset: true } }, env: {} });
-    assert.strictEqual(u.renderLimits(payload, always, NOW), '5h 24% ↻2h · 7d 41% ↻3d');
+    assert.strictEqual(u.renderLimits(payload, always, NOW), '5h 24% (2h)  7d 41% (3d)');
   });
 
   it('suppresses the countdown entirely when told to', () => {
     const never = resolveConfig({ file: { bar: { color: false }, usage: { showReset: false } }, env: {} });
     // Still marked as running hot — only the countdown is suppressed.
     const hot = { rate_limits: { five_hour: { used_percentage: 95, resets_at: NOW + 3600 } } };
-    assert.strictEqual(u.renderLimits(hot, never, NOW), '5h 95%\u25B2');
+    assert.strictEqual(u.renderLimits(hot, never, NOW), '5h 95%\u21E1');
   });
 
   it('marks a window running ahead of its clock', () => {
     const hot = { rate_limits: { five_hour: { used_percentage: 62, resets_at: NOW + 3 * 3600 } } };
-    assert.strictEqual(u.renderLimits(hot, opts, NOW), '5h 62%\u25B2');
+    assert.strictEqual(u.renderLimits(hot, opts, NOW), '5h 62%\u21E1');
   });
 
   it('shows the countdown once the number is worth acting on', () => {
     const near = { rate_limits: { five_hour: { used_percentage: 88, resets_at: NOW + 2 * 3600 } } };
-    assert.strictEqual(u.renderLimits(near, opts, NOW), '5h 88%\u25B2 ↻2h');
+    assert.strictEqual(u.renderLimits(near, opts, NOW), '5h 88%\u21E1 (2h)');
   });
 
   it('reports a spent allowance as spent, never as on pace', () => {
     // The old signed delta rendered this as "5h 100% 0" — a naked zero next to
     // an exhausted limit, reading as though everything were fine.
     const spent = { rate_limits: { five_hour: { used_percentage: 100, resets_at: NOW + 900 } } };
-    assert.strictEqual(u.renderLimits(spent, opts, NOW), '5h 100% ↻15m');
+    assert.strictEqual(u.renderLimits(spent, opts, NOW), '5h 100% (15m)');
   });
 
   it('does not invent a pace mark from stale or skewed data', () => {
     const stale = { rate_limits: { five_hour: { used_percentage: 92, resets_at: NOW - 3600 } } };
     const skewed = { rate_limits: { five_hour: { used_percentage: 80, resets_at: NOW + 9 * 3600 } } };
-    assert.strictEqual(u.renderLimits(stale, opts, NOW).indexOf('\u25B2'), -1);
-    assert.strictEqual(u.renderLimits(skewed, opts, NOW).indexOf('\u25B2'), -1);
+    assert.strictEqual(u.renderLimits(stale, opts, NOW).indexOf('\u21E1'), -1);
+    assert.strictEqual(u.renderLimits(skewed, opts, NOW).indexOf('\u21E1'), -1);
   });
 
   it('shows the projected figure instead of the mark in verbose mode', () => {
