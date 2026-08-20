@@ -184,8 +184,8 @@ function preview(opts) {
       workspace: { current_dir: opts.cwd },
       context_window: {
         remaining_percentage: remaining,
-        total_tokens: 1000000,
-        current_usage: { input_tokens: Math.round((100 - remaining) / 100 * 1000000) },
+        context_window_size: 1000000,
+        total_input_tokens: Math.round((100 - remaining) / 100 * 1000000),
       },
     }, config, { cwd: opts.cwd, env: process.env, getBranch: () => 'main' });
     console.log(`  ${c.dim}${String(remaining).padStart(3)}% left${c.reset}  ${line}`);

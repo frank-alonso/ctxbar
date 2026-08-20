@@ -10,7 +10,7 @@
 
 const { resolveConfig } = require('../lib/config');
 const { renderStatusline } = require('../lib/statusline');
-const { resolveBufferPct, normalizeUsedPct, rawUsedPct } = require('../lib/meter');
+const { resolveBufferPct, normalizeUsedPct, rawUsedPct, windowSize } = require('../lib/meter');
 const { writeBridge } = require('../lib/bridge');
 const { execFileSync } = require('child_process');
 
@@ -45,7 +45,7 @@ function main(raw) {
   const cw = data.context_window || {};
   if (cw.remaining_percentage != null) {
     const bufferPct = resolveBufferPct(
-      cw.total_tokens || 1000000,
+      windowSize(cw, opts.contextWindowFallback),
       process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW,
       opts.autoCompactBufferPct
     );
@@ -53,7 +53,7 @@ function main(raw) {
       remainingPct: cw.remaining_percentage,
       rawUsedPct: rawUsedPct(cw.remaining_percentage),
       normalizedUsedPct: normalizeUsedPct(cw.remaining_percentage, bufferPct),
-      totalTokens: cw.total_tokens || null,
+      contextWindowSize: windowSize(cw, opts.contextWindowFallback),
     });
   }
 

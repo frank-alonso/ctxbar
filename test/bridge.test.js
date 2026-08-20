@@ -33,7 +33,7 @@ describe('writeBridge / readBridge', () => {
   it('round-trips metrics', () => {
     const id = 'session-roundtrip';
     assert.strictEqual(b.writeBridge(id, {
-      remainingPct: 40, rawUsedPct: 60, normalizedUsedPct: 72, totalTokens: 1000000,
+      remainingPct: 40, rawUsedPct: 60, normalizedUsedPct: 72, contextWindowSize: 1000000,
     }, { tmpDir, now: 1000 }), true);
 
     const read = b.readBridge(id, { tmpDir });

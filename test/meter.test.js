@@ -100,24 +100,50 @@ describe('formatTokens', () => {
   });
 });
 
-describe('sumUsage', () => {
-  it('sums every token bucket the host reports', () => {
-    assert.strictEqual(m.sumUsage({
-      input_tokens: 100,
-      cache_creation_input_tokens: 200,
-      cache_read_input_tokens: 300,
-      output_tokens: 400,
-    }), 1000);
+describe('contextTokens', () => {
+  it('prefers the host\'s pre-summed total', () => {
+    assert.strictEqual(m.contextTokens({
+      total_input_tokens: 9999,
+      current_usage: { input_tokens: 1 },
+    }), 9999);
   });
-  it('returns 0 for absent or malformed usage', () => {
-    assert.strictEqual(m.sumUsage(null), 0);
-    assert.strictEqual(m.sumUsage({}), 0);
-    assert.strictEqual(m.sumUsage({ input_tokens: 'abc' }), 0);
+  it('sums the input buckets when no pre-summed total is given', () => {
+    assert.strictEqual(m.contextTokens({
+      current_usage: {
+        input_tokens: 100,
+        cache_creation_input_tokens: 200,
+        cache_read_input_tokens: 300,
+        output_tokens: 400,
+      },
+    }), 600);
+  });
+  it('excludes output tokens, matching how the host computes its percentage', () => {
+    const withOutput = m.contextTokens({ current_usage: { input_tokens: 100, output_tokens: 900 } });
+    assert.strictEqual(withOutput, 100);
+  });
+  it('returns 0 when current_usage is null, as it is before the first call and after /compact', () => {
+    assert.strictEqual(m.contextTokens({ current_usage: null }), 0);
+    assert.strictEqual(m.contextTokens({}), 0);
+    assert.strictEqual(m.contextTokens(null), 0);
+  });
+});
+
+describe('windowSize', () => {
+  it('uses the size the host reports', () => {
+    assert.strictEqual(m.windowSize({ context_window_size: 200000 }, 1000000), 200000);
+  });
+  it('falls back when the host reports nothing', () => {
+    assert.strictEqual(m.windowSize({}, 1000000), 1000000);
+    assert.strictEqual(m.windowSize(null, 1000000), 1000000);
+  });
+  it('ignores a nonsensical size rather than dividing by it', () => {
+    assert.strictEqual(m.windowSize({ context_window_size: 0 }, 1000000), 1000000);
+    assert.strictEqual(m.windowSize({ context_window_size: -5 }, 1000000), 1000000);
   });
 });
 
 describe('renderMeter', () => {
-  const payload = pct => ({ context_window: { remaining_percentage: pct, total_tokens: 1000000 } });
+  const payload = pct => ({ context_window: { remaining_percentage: pct, context_window_size: 1000000 } });
 
   it('returns empty when the host reports no context window', () => {
     assert.strictEqual(m.renderMeter({}, opts, {}), '');
@@ -145,7 +171,7 @@ describe('renderMeter', () => {
     const withUsage = {
       context_window: {
         remaining_percentage: 60,
-        total_tokens: 1000000,
+        context_window_size: 1000000,
         current_usage: { input_tokens: 156000 },
       },
     };

@@ -115,6 +115,7 @@ get a dangling separator. Default: `["model", "dir", "context"]`.
 | `criticalEmoji` | `💀` | Set `""` to drop it. |
 | `thresholds` | `50 / 65 / 80` | Used-percent at which each colour takes over. |
 | `autoCompactBufferPct` | `16.5` | The reserve to rescale against. Overridden automatically when `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set. |
+| `contextWindowFallback` | `1000000` | Window size assumed when the host reports none. |
 
 ### Monitor options
 
@@ -144,6 +145,7 @@ CTXBAR_EMOJI=🔥
 CTXBAR_BLINK=0
 CTXBAR_COLOR=0
 CTXBAR_BUFFER_PCT=20
+CTXBAR_WINDOW_SIZE=1000000
 CTXBAR_MONITOR=0
 CTXBAR_MONITOR_WARN=40
 CTXBAR_MONITOR_CRITICAL=20
@@ -165,7 +167,8 @@ Claude Code pipes a JSON payload to the status line command on every repaint:
   "workspace": { "current_dir": "/home/you/project" },
   "context_window": {
     "remaining_percentage": 40,
-    "total_tokens": 1000000,
+    "context_window_size": 1000000,
+    "total_input_tokens": 558000,
     "current_usage": { "input_tokens": 156000, "cache_read_input_tokens": 402000 }
   },
   "session_id": "…"
@@ -184,6 +187,11 @@ The monitor hook runs on a different event and never sees the context window at
 all, so the status line leaves it a small JSON file in the temp directory keyed by
 session id — remaining percentage, used percentage, and a timestamp. The monitor
 reads it after each tool call and decides whether to speak.
+
+Token counts, when enabled, are **input-only** — input plus cache reads and
+writes, excluding output tokens. That is how Claude Code calculates its own
+percentage, and a bar that counted differently would quietly disagree with
+`/context`.
 
 One deliberate wrinkle: the bridge file records the **raw** used-percentage, not
 the normalized one. The bar answers "how much usable room is left"; a warning
@@ -207,7 +215,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 90 assertions, no dependencies
+npm test              # 95 assertions, no dependencies
 node bin/ctxbar.js preview
 ```
 
