@@ -155,9 +155,14 @@ describe('scanTranscript', () => {
     assert.strictEqual(t.manual, 1);
   });
 
+  it('reads a transcript not yet written as zero, not unknown', () => {
+    // The host names the file before its first line lands.
+    assert.deepStrictEqual(k.scanTranscript(path.join(tmpDir, 'missing.jsonl'), 'sess-x', { tmpDir }), k.emptyTally());
+  });
+
   it('returns null rather than throwing when it cannot know', () => {
-    assert.strictEqual(k.scanTranscript(path.join(tmpDir, 'missing.jsonl'), 'sess-x', { tmpDir }), null);
     assert.strictEqual(k.scanTranscript(undefined, 'sess-x', { tmpDir }), null);
+    assert.strictEqual(k.scanTranscript(tmpDir, 'sess-dir', { tmpDir }), null);
     const { file } = fresh();
     fs.writeFileSync(file, boundary('auto') + '\n');
     assert.strictEqual(k.scanTranscript(file, '../escape', { tmpDir }), null);
@@ -173,28 +178,43 @@ describe('scanTranscript', () => {
 
 describe('renderCompactions', () => {
   const tally = (auto, manual, lastAt) => ({ auto, manual: manual || 0, lastAt: lastAt || null, lastPreTokens: null });
+  const short = resolveConfig({ file: { bar: { color: false }, compactions: { label: 'short' } }, env: {} });
 
-  it('says nothing until the session has compacted', () => {
-    assert.strictEqual(k.renderCompactions(tally(0), opts, NOW), '');
+  it('says zero out loud, so a clean session cannot look uninstalled', () => {
+    assert.strictEqual(k.renderCompactions(tally(0), opts, NOW), '⟲ 0 compactions');
+  });
+  it('can stay silent at zero instead', () => {
+    const o = resolveConfig({ file: { bar: { color: false }, compactions: { showZero: false } }, env: {} });
+    assert.strictEqual(k.renderCompactions(tally(0), o, NOW), '');
+  });
+  it('renders nothing when the count is unknown, rather than a false zero', () => {
     assert.strictEqual(k.renderCompactions(null, opts, NOW), '');
   });
-  it('shows the count', () => {
-    assert.strictEqual(k.renderCompactions(tally(1), opts, NOW), '⟲1');
-    assert.strictEqual(k.renderCompactions(tally(2), opts, NOW), '⟲2');
+  it('spells out the count', () => {
+    assert.strictEqual(k.renderCompactions(tally(1), opts, NOW), '⟲ 1 compaction');
+    assert.strictEqual(k.renderCompactions(tally(2), opts, NOW), '⟲ 2 compactions');
   });
   it('suggests a new session in the top band', () => {
-    assert.strictEqual(k.renderCompactions(tally(3), opts, NOW), '⟲3 new session?');
+    assert.strictEqual(k.renderCompactions(tally(3), opts, NOW), '⟲ 3 compactions · new session?');
     const quiet = resolveConfig({ file: { bar: { color: false }, compactions: { suggestNewSession: false } }, env: {} });
-    assert.strictEqual(k.renderCompactions(tally(3), quiet, NOW), '⟲3');
+    assert.strictEqual(k.renderCompactions(tally(3), quiet, NOW), '⟲ 3 compactions');
   });
   it('counts manual compactions toward the total but names them', () => {
-    assert.strictEqual(k.renderCompactions(tally(1, 1), opts, NOW), '⟲2 (1 manual)');
+    assert.strictEqual(k.renderCompactions(tally(1, 1), opts, NOW), '⟲ 2 compactions (1 manual)');
   });
-  it('shows how long ago when asked', () => {
+  it('shows how long ago when asked, and never for zero', () => {
     const o = resolveConfig({ file: { bar: { color: false }, compactions: { showLast: true } }, env: {} });
-    assert.strictEqual(k.renderCompactions(tally(1, 0, NOW - 720), o, NOW), '⟲1 12m ago');
+    assert.strictEqual(k.renderCompactions(tally(1, 0, NOW - 720), o, NOW), '⟲ 1 compaction · last 12m ago');
+    assert.strictEqual(k.renderCompactions(tally(0, 0, NOW - 720), o, NOW), '⟲ 0 compactions');
+  });
+  it('has a short form', () => {
+    assert.strictEqual(k.renderCompactions(tally(0), short, NOW), '⟲0');
+    assert.strictEqual(k.renderCompactions(tally(3), short, NOW), '⟲3 new session?');
+    const env = resolveConfig({ file: { bar: { color: false } }, env: { CTXBAR_COMPACTIONS_LABEL: 'short' } });
+    assert.strictEqual(k.renderCompactions(tally(2), env, NOW), '⟲2');
   });
   it('escalates colour with the count', () => {
+    assert.ok(k.renderCompactions(tally(0), colorOpts, NOW).startsWith('\x1b[2m'));
     assert.ok(k.renderCompactions(tally(1), colorOpts, NOW).startsWith('\x1b[2m'));
     assert.ok(k.renderCompactions(tally(2), colorOpts, NOW).startsWith('\x1b[33m'));
     assert.ok(k.renderCompactions(tally(3), colorOpts, NOW).startsWith('\x1b[38;5;208m'));
@@ -226,9 +246,9 @@ describe('compactions segment in the line', () => {
     const o = resolveConfig({ file: { bar: { color: false }, segments: ['dir', 'compactions'] }, env: {} });
     const line = renderStatusline({ workspace: { current_dir: '/x/proj' } }, o,
       { now: NOW, compactions: { auto: 2, manual: 0, lastAt: null, lastPreTokens: null } });
-    assert.strictEqual(line, 'proj │ ⟲2');
+    assert.strictEqual(line, 'proj │ ⟲ 2 compactions');
   });
-  it('drops out of the line, separator and all, when there is nothing to say', () => {
+  it('drops out of the line, separator and all, when the count is unknown', () => {
     const o = resolveConfig({ file: { bar: { color: false }, segments: ['dir', 'compactions'] }, env: {} });
     assert.strictEqual(renderStatusline({ workspace: { current_dir: '/x/proj' } }, o, { now: NOW }), 'proj');
   });
