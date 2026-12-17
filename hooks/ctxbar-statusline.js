@@ -12,6 +12,7 @@ const { resolveConfig } = require('../lib/config');
 const { renderStatusline } = require('../lib/statusline');
 const { readMetrics } = require('../lib/meter');
 const { writeBridge } = require('../lib/bridge');
+const { scanTranscript } = require('../lib/compactions');
 const { readHistory, appendSample, writeHistory, secondsUntil } = require('../lib/history');
 const { execFileSync } = require('child_process');
 
@@ -71,7 +72,16 @@ function main(raw) {
     });
   }
 
+  // Only pay for the transcript scan when the segment is on.
+  let compactions = null;
+  if (opts.segments.includes('compactions')) {
+    try {
+      compactions = scanTranscript(data.transcript_path, data.session_id);
+    } catch (e) { /* segment renders empty */ }
+  }
+
   return renderStatusline(data, opts, {
+    compactions,
     cwd,
     env: process.env,
     now: Math.floor(Date.now() / 1000),
