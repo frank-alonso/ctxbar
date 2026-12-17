@@ -9,6 +9,7 @@ require('./bridge.test');
 require('./monitor.test');
 require('./usage.test');
 require('./history.test');
+require('./compactions.test');
 require('./install.test');
 
 process.exit(report() ? 0 : 1);

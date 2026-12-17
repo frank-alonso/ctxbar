@@ -4,7 +4,8 @@
     "dir",
     "context",
     "session",
-    "limits"
+    "limits",
+    "compactions"
   ],
   "separator": " │ ",
   "bar": {
@@ -38,6 +39,12 @@
     "ok": 50,
     "warn": 75,
     "high": 90
+  },
+  "compactions": {
+    "warnAt": 2,
+    "highAt": 3,
+    "showLast": false,
+    "suggestNewSession": true
   },
   "usage": {
     "showFiveHour": true,
