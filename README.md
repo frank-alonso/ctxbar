@@ -60,7 +60,7 @@ running on a summary, and after the second compaction on a summary of a
 summary. The count stays on the line:
 
 ```
-██░░░░░░╎░ 18% │ ⟲3 new session?
+██░░░░░░╎░ 18% │ ⟲ 3 compactions · new session?
 ```
 
 Low context with three compactions behind it is the moment to start fresh,
@@ -149,7 +149,7 @@ get a dangling separator. Default: `["model", "dir", "context", "compactions"]`.
 | `context` | The meter |
 | `session` | This session's cost and elapsed time — `$0.12 · 45m` |
 | `limits` | Rate-limit usage — `5h 24%  7d 41%` |
-| `compactions` | Times this session has compacted — `⟲2`. Empty until the first one. |
+| `compactions` | Times this session has compacted — `⟲ 2 compactions`, including `⟲ 0 compactions` for a clean one. |
 
 ### Bar options
 
@@ -238,15 +238,23 @@ so only the part added since the last repaint is read; the position is kept in
 a small file in the temp directory.
 
 ```
-⟲1                 dim: informational
-⟲2                 yellow
-⟲3 new session?    orange: worth starting fresh
-⟲3 (1 manual)      manual /compact runs count too, and are named
-⟲2 12m ago         with showLast
+⟲ 0 compactions                    dim: nothing has compacted
+⟲ 1 compaction                     dim
+⟲ 2 compactions                    yellow
+⟲ 3 compactions · new session?     orange: worth starting fresh
+⟲ 3 compactions (1 manual)         manual /compact runs count too, and are named
+⟲ 2 compactions · last 12m ago     with showLast
 ```
 
+Zero is shown rather than left blank, so a clean session reads as "nothing
+has compacted" and not as a segment that isn't installed. The segment is blank
+only when the count genuinely can't be known — no transcript path in the
+payload, or a file that can't be read — rather than showing a zero it can't
+vouch for.
+
 Manual compactions count toward the colour as well: a summary loses detail
-however it was asked for.
+however it was asked for. `label: "short"` trades the word for width: `⟲0`,
+`⟲3 new session?`.
 
 | Key | Default | Notes |
 | --- | --- | --- |
@@ -254,6 +262,8 @@ however it was asked for.
 | `highAt` | `3` | Count at which it turns orange and suggests a new session. |
 | `showLast` | `false` | Append how long ago the last compaction was. |
 | `suggestNewSession` | `true` | Say `new session?` at `highAt`. |
+| `showZero` | `true` | Show `⟲ 0 compactions` rather than nothing. |
+| `label` | `'long'` | `'short'` drops the word: `⟲2`. |
 
 These live under a `compactions` key in the config file.
 
@@ -305,6 +315,8 @@ CTXBAR_SHOW_LINES=1
 CTXBAR_COMPACTIONS_THRESHOLDS=2,3
 CTXBAR_COMPACTIONS_SHOW_LAST=1
 CTXBAR_COMPACTIONS_SUGGEST=0
+CTXBAR_COMPACTIONS_SHOW_ZERO=0
+CTXBAR_COMPACTIONS_LABEL=short
 CTXBAR_MONITOR=0
 CTXBAR_MONITOR_WARN=40
 CTXBAR_MONITOR_CRITICAL=20
@@ -377,7 +389,7 @@ Session ids are refused rather than sanitized if they contain path separators or
 ## Development
 
 ```bash
-npm test              # 249 tests, no dependencies
+npm test              # 254 tests, no dependencies
 node bin/ctxbar.js preview
 ```
 

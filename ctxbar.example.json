@@ -44,7 +44,9 @@
     "warnAt": 2,
     "highAt": 3,
     "showLast": false,
-    "suggestNewSession": true
+    "suggestNewSession": true,
+    "showZero": true,
+    "label": "long"
   },
   "usage": {
     "showFiveHour": true,
